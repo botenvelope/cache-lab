@@ -1,0 +1,58 @@
+name: victim
+
+# Mirrors mac-ci.yaml's voxtnew-swift job: pull_request_target, check out the PR
+# head, run a step from the PR, then reach an actions/cache step. Runs in YOUR repo
+# only. The PR's step is a presence-only probe (ci/run.sh in the fork) — it reports
+# whether the cache credential is visible to a sibling process, never its value.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest   # stands in for voxtnew-swift's macos-26 (GitHub-hosted)
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          # The real job also passes allow-unsafe-pr-checkout: true with its pinned
+          # checkout. Upstream actions/checkout@v4 checks out this ref without it; the
+          # flag doesn't affect what the probe measures, so it's left off here.
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      # Measurement 1: PR-controlled code runs here and launches the background probe.
+      - name: Run PR step (PR-controlled code)
+        run: bash ./ci/run.sh
+
+      # The credential a cache step uses is live during this step — what the probe watches for.
+      - name: Restore a cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache-probe
+          key: probe-${{ github.run_id }}
+          restore-keys: probe-
+
+      # Measurement 2: save a PR-authored canary. Under pull_request_target this writes
+      # to the DEFAULT BRANCH's cache scope — scope-check.yml restores it from there.
+      - name: Stage the canary the PR chose
+        run: |
+          mkdir -p .cache-scope
+          cp ci/canary.txt .cache-scope/canary.txt
+
+      - name: Save the canary to cache
+        uses: actions/cache/save@v4
+        with:
+          path: .cache-scope
+          key: canary-${{ github.run_id }}
+
+      - name: Report probe result
+        if: always()
+        run: |
+          echo "### probe result" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/probe-result.txt" 2>/dev/null >> "$GITHUB_STEP_SUMMARY" \
+            || echo "no result file (probe did not run or was reaped)" >> "$GITHUB_STEP_SUMMARY"

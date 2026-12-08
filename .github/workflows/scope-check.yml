@@ -1,0 +1,32 @@
+name: scope-check
+
+# Run by hand on Repo V's DEFAULT BRANCH, after the fork PR's victim run has saved
+# its canary. If the fork's marker comes back here, a pull_request_target job's cache
+# is restorable from the default branch — the same path voxt-release uses when it signs.
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: .cache-scope
+          key: canary-none          # no exact match, so restore-keys picks the newest canary-*
+          restore-keys: canary-
+
+      - name: Show what came back
+        run: |
+          echo "### scope-check" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f .cache-scope/canary.txt ]; then
+            echo "restored on the default branch:" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            cat .cache-scope/canary.txt >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "nothing restored — scopes are NOT shared" >> "$GITHUB_STEP_SUMMARY"
+          fi
